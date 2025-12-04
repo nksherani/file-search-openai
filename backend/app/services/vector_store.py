@@ -102,17 +102,24 @@ class VectorStoreService:
                 doc.metadata["file_id"],
                 doc.metadata["chunk_index"]
             )
+            
+            # Build metadata - only include page_number if it's not None
+            metadata = {
+                "file_id": doc.metadata["file_id"],
+                "filename": doc.metadata["filename"],
+                "chunk_index": doc.metadata["chunk_index"],
+                "total_chunks": doc.metadata["total_chunks"],
+                "text": doc.page_content[:3500]  # Pinecone metadata limit
+            }
+            
+            # Add page_number only if it exists (for PDFs)
+            if doc.metadata.get("page_number") is not None:
+                metadata["page_number"] = doc.metadata["page_number"]
+            
             vectors.append({
                 "id": vector_id,
                 "values": embedding,
-                "metadata": {
-                    "file_id": doc.metadata["file_id"],
-                    "filename": doc.metadata["filename"],
-                    "chunk_index": doc.metadata["chunk_index"],
-                    "total_chunks": doc.metadata["total_chunks"],
-                    "page_number": doc.metadata.get("page_number"),
-                    "text": doc.page_content[:3500]  # Pinecone metadata limit
-                }
+                "metadata": metadata
             })
         
         # Upsert in batches
