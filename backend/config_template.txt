@@ -1,0 +1,16 @@
+# Copy this file to .env and fill in your values
+
+# OpenAI Configuration
+OPENAI_API_KEY=your_openai_api_key_here
+
+# Pinecone Configuration
+PINECONE_API_KEY=your_pinecone_api_key_here
+PINECONE_INDEX_NAME=file-search-index
+# Set to False if you encounter SSL certificate verification errors (Windows/Corporate networks)
+PINECONE_VERIFY_SSL=True
+
+# Application Settings
+UPLOAD_DIR=./uploads
+MAX_FILE_SIZE_MB=50
+ALLOWED_EXTENSIONS=.pdf,.txt,.docx,.doc,.xlsx,.xls,.csv,.md
+

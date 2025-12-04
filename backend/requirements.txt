@@ -1,0 +1,39 @@
+# Web Framework
+fastapi>=0.123.5
+uvicorn[standard]>=0.0.38.0
+python-multipart>=0.0.20
+
+# Vector Database
+pinecone==7.3.0
+
+# LangChain Ecosystem
+langchain>=1.1.0
+langchain-openai>=1.1.0
+langchain-pinecone>=0.2.13
+langchain-community>=0.4.1
+
+# LlamaIndex Ecosystem
+llama-index>=0.14.9
+llama-index-vector-stores-pinecone>=0.7.1
+llama-index-embeddings-openai>=0.5.1
+llama-index-llms-openai>=0.6.10
+
+# OpenAI
+openai>=2.8.1
+
+# Data Validation
+pydantic>=2.12.5
+pydantic-settings>=2.12.0
+
+# Utilities
+python-dotenv>=1.2.1
+aiofiles>=25.1.0
+
+# Document Processing
+pypdf>=6.4.0
+python-docx>=1.2.0
+openpyxl>=3.1.5
+
+# Tokenization
+tiktoken>=0.12.0
+
