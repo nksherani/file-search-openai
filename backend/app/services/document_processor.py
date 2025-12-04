@@ -138,24 +138,26 @@ class DocumentProcessor:
         
         documents = []
         for idx, chunk in enumerate(chunks):
-            # Determine page number if available (for PDFs)
-            page_number = None
+            # Build base metadata
+            metadata = {
+                "file_id": file_id,
+                "filename": filename,
+                "chunk_index": idx,
+                "total_chunks": len(chunks),
+                **{k: v for k, v in file_metadata.items() if k != "page_info"}
+            }
+            
+            # Add page number only if available (for PDFs)
             if "page_info" in file_metadata:
                 # Estimate page number based on position
                 page_number = self._estimate_page_number(
                     idx, len(chunks), file_metadata.get("total_pages", 1)
                 )
+                metadata["page_number"] = page_number
             
             doc = Document(
                 page_content=chunk,
-                metadata={
-                    "file_id": file_id,
-                    "filename": filename,
-                    "chunk_index": idx,
-                    "total_chunks": len(chunks),
-                    "page_number": page_number,
-                    **{k: v for k, v in file_metadata.items() if k != "page_info"}
-                }
+                metadata=metadata
             )
             documents.append(doc)
         

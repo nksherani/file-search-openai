@@ -7,7 +7,7 @@ export default function Header() {
   const { data: health } = useQuery({
     queryKey: ['health'],
     queryFn: checkHealth,
-    refetchInterval: 30000, // Refresh every 30 seconds
+    refetchInterval: 300000, // Refresh every 5 minutes
     retry: false,
   });
 
