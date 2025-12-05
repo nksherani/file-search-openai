@@ -1,6 +1,7 @@
 """Vector store service using Pinecone for document storage and retrieval."""
 
 import os
+import logging
 from typing import List, Dict, Any, Optional
 import hashlib
 import time
@@ -11,6 +12,14 @@ import urllib3
 from pinecone import Pinecone, ServerlessSpec
 from langchain_openai import OpenAIEmbeddings
 from langchain_core.documents import Document
+
+# Configure logging
+logger = logging.getLogger(__name__)
+logging.basicConfig(
+    level=logging.INFO,
+    format='%(asctime)s.%(msecs)03d - %(name)s - %(levelname)s - %(message)s',
+    datefmt='%Y-%m-%d %H:%M:%S'
+)
 
 
 class VectorStoreService:
@@ -91,11 +100,25 @@ class VectorStoreService:
         if not documents:
             return 0
         
+        add_docs_start = time.time()
+        logger.info(f"Starting to add {len(documents)} documents to vector store")
+        
         # Generate embeddings
+        embedding_start = time.time()
         texts = [doc.page_content for doc in documents]
+        total_chars = sum(len(text) for text in texts)
+        logger.info(f"Generating embeddings for {len(texts)} chunks ({total_chars} total characters)")
+        
         embeddings = self.embeddings.embed_documents(texts)
+        embedding_duration = time.time() - embedding_start
+        if embedding_duration > 0:
+            chunks_per_sec = len(texts)/embedding_duration
+            logger.info(f"Embeddings generated in {embedding_duration:.2f}s ({chunks_per_sec:.2f} chunks/s)")
+        else:
+            logger.info(f"Embeddings generated in <1s")
         
         # Prepare vectors for upsert
+        prepare_start = time.time()
         vectors = []
         for doc, embedding in zip(documents, embeddings):
             vector_id = self._generate_vector_id(
@@ -122,11 +145,25 @@ class VectorStoreService:
                 "metadata": metadata
             })
         
+        prepare_duration = time.time() - prepare_start
+        logger.info(f"Vectors prepared in {prepare_duration*1000:.2f}ms")
+        
         # Upsert in batches
+        upsert_start = time.time()
         batch_size = 100
+        batch_count = 0
         for i in range(0, len(vectors), batch_size):
             batch = vectors[i:i + batch_size]
+            batch_start = time.time()
             self.index.upsert(vectors=batch)
+            batch_count += 1
+            batch_duration = time.time() - batch_start
+            logger.info(f"Batch {batch_count} upserted: {len(batch)} vectors in {batch_duration*1000:.2f}ms")
+        
+        upsert_duration = time.time() - upsert_start
+        total_duration = time.time() - add_docs_start
+        logger.info(f"Total vector upsert time: {upsert_duration:.2f}s")
+        logger.info(f"Total add_documents time: {total_duration:.2f}s (Embedding={embedding_duration:.2f}s, Prepare={prepare_duration:.2f}s, Upsert={upsert_duration:.2f}s)")
         
         return len(vectors)
     

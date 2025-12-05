@@ -1,0 +1,121 @@
+# Azure DevOps Pipeline for File Search
+
+trigger:
+  branches:
+    include:
+      - main
+      - develop
+
+variables:
+  azureSubscription: 'your-azure-subscription'
+  resourceGroupName: 'file-search-rg'
+  location: 'eastus'
+  containerRegistry: 'filesearchdevacr'
+  imageRepository: 'file-search-backend'
+  dockerfilePath: '$(Build.SourcesDirectory)/Dockerfile'
+  tag: '$(Build.BuildId)'
+
+stages:
+  - stage: Build
+    displayName: 'Build and Push Docker Image'
+    jobs:
+      - job: BuildBackend
+        displayName: 'Build Backend'
+        pool:
+          vmImage: 'ubuntu-latest'
+        steps:
+          - task: Docker@2
+            displayName: 'Build Docker Image'
+            inputs:
+              command: build
+              repository: $(imageRepository)
+              dockerfile: $(dockerfilePath)
+              containerRegistry: $(containerRegistry)
+              tags: |
+                $(tag)
+                latest
+
+          - task: Docker@2
+            displayName: 'Push Docker Image'
+            inputs:
+              command: push
+              repository: $(imageRepository)
+              containerRegistry: $(containerRegistry)
+              tags: |
+                $(tag)
+                latest
+
+  - stage: DeployDev
+    displayName: 'Deploy to Development'
+    dependsOn: Build
+    condition: and(succeeded(), eq(variables['Build.SourceBranch'], 'refs/heads/develop'))
+    jobs:
+      - deployment: DeployDev
+        displayName: 'Deploy to Dev Environment'
+        environment: 'development'
+        pool:
+          vmImage: 'ubuntu-latest'
+        strategy:
+          runOnce:
+            deploy:
+              steps:
+                - task: AzureCLI@2
+                  displayName: 'Deploy Bicep Template'
+                  inputs:
+                    azureSubscription: $(azureSubscription)
+                    scriptType: 'bash'
+                    scriptLocation: 'inlineScript'
+                    inlineScript: |
+                      az deployment group create \
+                        --resource-group $(resourceGroupName) \
+                        --template-file azure-deploy.bicep \
+                        --parameters \
+                          baseName=file-search \
+                          environment=dev \
+                          openaiApiKey=$(OPENAI_API_KEY) \
+                          pineconeApiKey=$(PINECONE_API_KEY)
+
+                - task: AzureWebAppContainer@1
+                  displayName: 'Deploy to Azure Web App'
+                  inputs:
+                    azureSubscription: $(azureSubscription)
+                    appName: 'file-search-dev-app'
+                    containers: '$(containerRegistry).azurecr.io/$(imageRepository):$(tag)'
+
+  - stage: DeployProd
+    displayName: 'Deploy to Production'
+    dependsOn: Build
+    condition: and(succeeded(), eq(variables['Build.SourceBranch'], 'refs/heads/main'))
+    jobs:
+      - deployment: DeployProd
+        displayName: 'Deploy to Production Environment'
+        environment: 'production'
+        pool:
+          vmImage: 'ubuntu-latest'
+        strategy:
+          runOnce:
+            deploy:
+              steps:
+                - task: AzureCLI@2
+                  displayName: 'Deploy Bicep Template'
+                  inputs:
+                    azureSubscription: $(azureSubscription)
+                    scriptType: 'bash'
+                    scriptLocation: 'inlineScript'
+                    inlineScript: |
+                      az deployment group create \
+                        --resource-group $(resourceGroupName) \
+                        --template-file azure-deploy.bicep \
+                        --parameters \
+                          baseName=file-search \
+                          environment=prod \
+                          openaiApiKey=$(OPENAI_API_KEY) \
+                          pineconeApiKey=$(PINECONE_API_KEY)
+
+                - task: AzureWebAppContainer@1
+                  displayName: 'Deploy to Azure Web App'
+                  inputs:
+                    azureSubscription: $(azureSubscription)
+                    appName: 'file-search-prod-app'
+                    containers: '$(containerRegistry).azurecr.io/$(imageRepository):$(tag)'
+

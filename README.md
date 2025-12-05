@@ -73,13 +73,28 @@ pip install -r requirements.txt
 Create a `.env` file in the `backend` directory:
 
 ```env
+# OpenAI & Pinecone
 OPENAI_API_KEY=your_openai_api_key_here
 PINECONE_API_KEY=your_pinecone_api_key_here
 PINECONE_INDEX_NAME=file-search-index
+
+# Azure Storage (for production)
+AZURE_STORAGE_CONNECTION_STRING=your_azure_storage_connection_string
+AZURE_STORAGE_CONTAINER_NAME=file-uploads
+
+# Azure Cosmos DB (for production)
+AZURE_COSMOS_ENDPOINT=https://your-cosmos-account.documents.azure.com:443/
+AZURE_COSMOS_KEY=your_cosmos_key
+AZURE_COSMOS_DATABASE_NAME=file-search-db
+AZURE_COSMOS_CONTAINER_NAME=files
+
+# Local Development (fallback)
 UPLOAD_DIR=./uploads
 MAX_FILE_SIZE_MB=50
 ALLOWED_EXTENSIONS=.pdf,.txt,.docx,.doc,.xlsx,.xls,.csv,.md
 ```
+
+**Note:** For local development, the app will use local file storage. For production, configure Azure Storage and Cosmos DB.
 
 ### 3. Frontend Setup
 
@@ -203,13 +218,33 @@ file-search/
 | `OPENAI_API_KEY` | Your OpenAI API key | Required |
 | `PINECONE_API_KEY` | Your Pinecone API key | Required |
 | `PINECONE_INDEX_NAME` | Pinecone index name | `file-search-index` |
-| `UPLOAD_DIR` | Directory for uploaded files | `./uploads` |
+| `AZURE_STORAGE_CONNECTION_STRING` | Azure Storage connection string | Required for production |
+| `AZURE_STORAGE_CONTAINER_NAME` | Azure Blob container name | `file-uploads` |
+| `AZURE_COSMOS_ENDPOINT` | Azure Cosmos DB endpoint | Required for production |
+| `AZURE_COSMOS_KEY` | Azure Cosmos DB key | Required for production |
+| `AZURE_COSMOS_DATABASE_NAME` | Cosmos DB database name | `file-search-db` |
+| `AZURE_COSMOS_CONTAINER_NAME` | Cosmos DB container name | `files` |
+| `UPLOAD_DIR` | Directory for uploaded files (local dev) | `./uploads` |
 | `MAX_FILE_SIZE_MB` | Maximum file size in MB | `50` |
 | `ALLOWED_EXTENSIONS` | Comma-separated allowed extensions | `.pdf,.txt,.docx,.doc,.xlsx,.xls,.csv,.md` |
 | `EMBEDDING_MODEL` | OpenAI embedding model | `text-embedding-3-small` |
 | `LLM_MODEL` | OpenAI LLM model | `gpt-4o-mini` |
 | `CHUNK_SIZE` | Document chunk size | `1000` |
 | `CHUNK_OVERLAP` | Chunk overlap size | `200` |
+
+## Deployment
+
+### Azure Deployment
+
+For production deployment to Azure, see [AZURE_DEPLOYMENT.md](AZURE_DEPLOYMENT.md) for detailed instructions.
+
+Quick deploy:
+```bash
+az deployment group create \
+  --resource-group file-search-rg \
+  --template-file azure-deploy.bicep \
+  --parameters baseName=file-search environment=prod
+```
 
 ## License
 

@@ -4,11 +4,21 @@ import os
 import uuid
 import json
 import shutil
+import time
+import logging
 from datetime import datetime
 from typing import List, Optional, Dict
 from pathlib import Path
 
 from app.models import FileMetadata
+
+# Configure logging
+logger = logging.getLogger(__name__)
+logging.basicConfig(
+    level=logging.INFO,
+    format='%(asctime)s.%(msecs)03d - %(name)s - %(levelname)s - %(message)s',
+    datefmt='%Y-%m-%d %H:%M:%S'
+)
 
 
 class FileManager:
@@ -56,13 +66,23 @@ class FileManager:
         content: bytes
     ) -> FileMetadata:
         """Save uploaded file and create metadata."""
+        save_start = time.time()
         file_path = self.get_file_path(file_id, filename)
+        logger.info(f"Saving file to: {file_path}")
         
         # Save file content
+        write_start = time.time()
         with open(file_path, "wb") as f:
             f.write(content)
+        write_duration = time.time() - write_start
+        if write_duration > 0:
+            mb_per_sec = len(content)/(1024*1024)/write_duration
+            logger.info(f"File written to disk in {write_duration*1000:.2f}ms ({mb_per_sec:.2f} MB/s)")
+        else:
+            logger.info(f"File written to disk in <1ms")
         
         # Create metadata
+        metadata_start = time.time()
         metadata = FileMetadata(
             id=file_id,
             filename=file_path.name,
@@ -76,6 +96,11 @@ class FileManager:
         # Store metadata
         self._metadata[file_id] = metadata.model_dump()
         self._save_metadata()
+        metadata_duration = time.time() - metadata_start
+        logger.info(f"Metadata created and saved in {metadata_duration*1000:.2f}ms")
+        
+        total_duration = time.time() - save_start
+        logger.info(f"Total save_file time: {total_duration*1000:.2f}ms")
         
         return metadata
     

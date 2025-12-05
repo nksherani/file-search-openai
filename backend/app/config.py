@@ -17,8 +17,24 @@ class Settings(BaseSettings):
     pinecone_index_name: str = "file-search-index"
     pinecone_verify_ssl: bool = True
     
+    # Azure Storage Configuration
+    azure_storage_connection_string: str = ""
+    azure_storage_container_name: str = "file-uploads"
+    
+    # Azure Cosmos DB Configuration (Option 1)
+    azure_cosmos_endpoint: str = ""
+    azure_cosmos_key: str = ""
+    azure_cosmos_database_name: str = "file-search-db"
+    azure_cosmos_container_name: str = "files"
+    
+    # MongoDB Configuration (Option 2 - Alternative to Cosmos DB)
+    mongodb_connection_string: str = ""
+    mongodb_database_name: str = "file-search-db"
+    mongodb_collection_name: str = "files"
+    use_mongodb: bool = False  # Set to True to use MongoDB instead of Cosmos DB
+    
     # Application Settings
-    upload_dir: str = "./uploads"
+    upload_dir: str = "./uploads"  # Fallback for local development
     max_file_size_mb: int = 50
     allowed_extensions: str = ".pdf,.txt,.docx,.doc,.xlsx,.xls,.csv,.md"
     

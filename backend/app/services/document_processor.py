@@ -1,6 +1,8 @@
 """Document processing service for extracting text from various file formats."""
 
 import os
+import time
+import logging
 from typing import List, Dict, Any, Optional
 from pathlib import Path
 import csv
@@ -8,6 +10,14 @@ import io
 
 from langchain_text_splitters import RecursiveCharacterTextSplitter
 from langchain_core.documents import Document
+
+# Configure logging
+logger = logging.getLogger(__name__)
+logging.basicConfig(
+    level=logging.INFO,
+    format='%(asctime)s.%(msecs)03d - %(name)s - %(levelname)s - %(message)s',
+    datefmt='%Y-%m-%d %H:%M:%S'
+)
 
 
 class DocumentProcessor:
@@ -26,9 +36,12 @@ class DocumentProcessor:
     
     def process_file(self, file_path: str, file_id: str, filename: str) -> List[Document]:
         """Process a file and return list of document chunks."""
+        process_start = time.time()
         extension = Path(file_path).suffix.lower()
+        logger.info(f"Processing file: {filename} (type: {extension})")
         
         # Extract text based on file type
+        extract_start = time.time()
         if extension == ".pdf":
             text, metadata = self._extract_pdf(file_path)
         elif extension == ".txt" or extension == ".md":
@@ -42,15 +55,27 @@ class DocumentProcessor:
         else:
             raise ValueError(f"Unsupported file type: {extension}")
         
+        extract_duration = time.time() - extract_start
+        logger.info(f"Text extraction completed in {extract_duration*1000:.2f}ms, extracted {len(text)} characters")
+        
         # Create document chunks
+        chunk_start = time.time()
         chunks = self._create_chunks(text, file_id, filename, metadata)
+        chunk_duration = time.time() - chunk_start
+        logger.info(f"Text chunking completed in {chunk_duration*1000:.2f}ms, created {len(chunks)} chunks")
+        
+        total_duration = time.time() - process_start
+        logger.info(f"Total document processing time: {total_duration*1000:.2f}ms")
         return chunks
     
     def _extract_pdf(self, file_path: str) -> tuple[str, Dict[str, Any]]:
         """Extract text from PDF file."""
         from pypdf import PdfReader
         
+        pdf_start = time.time()
         reader = PdfReader(file_path)
+        logger.info(f"PDF opened: {len(reader.pages)} pages")
+        
         text_parts = []
         page_info = []
         
@@ -60,6 +85,8 @@ class DocumentProcessor:
                 text_parts.append(f"[Page {page_num}]\n{page_text}")
                 page_info.append({"page": page_num, "char_start": len("\n".join(text_parts[:-1]))})
         
+        pdf_duration = time.time() - pdf_start
+        logger.info(f"PDF extraction completed in {pdf_duration*1000:.2f}ms")
         return "\n\n".join(text_parts), {"total_pages": len(reader.pages), "page_info": page_info}
     
     def _extract_text(self, file_path: str) -> tuple[str, Dict[str, Any]]:
@@ -72,6 +99,7 @@ class DocumentProcessor:
         """Extract text from Word document."""
         from docx import Document as DocxDocument
         
+        docx_start = time.time()
         doc = DocxDocument(file_path)
         paragraphs = []
         
@@ -86,12 +114,15 @@ class DocumentProcessor:
                 if row_text:
                     paragraphs.append(row_text)
         
+        docx_duration = time.time() - docx_start
+        logger.info(f"DOCX extraction completed in {docx_duration*1000:.2f}ms")
         return "\n\n".join(paragraphs), {"total_paragraphs": len(paragraphs)}
     
     def _extract_excel(self, file_path: str) -> tuple[str, Dict[str, Any]]:
         """Extract text from Excel file."""
         from openpyxl import load_workbook
         
+        excel_start = time.time()
         wb = load_workbook(file_path, data_only=True)
         text_parts = []
         sheet_info = []
@@ -109,6 +140,8 @@ class DocumentProcessor:
                 text_parts.append("\n".join(sheet_text))
                 sheet_info.append(sheet_name)
         
+        excel_duration = time.time() - excel_start
+        logger.info(f"Excel extraction completed in {excel_duration*1000:.2f}ms")
         return "\n\n".join(text_parts), {"sheets": sheet_info}
     
     def _extract_csv(self, file_path: str) -> tuple[str, Dict[str, Any]]:

@@ -37,3 +37,12 @@ openpyxl>=3.1.5
 # Tokenization
 tiktoken>=0.12.0
 
+# Azure Services
+azure-storage-blob>=12.27.1
+azure-cosmos>=4.14.2
+azure-identity>=1.25.1
+
+# MongoDB (Alternative to Cosmos DB)
+motor>=3.7.1
+pymongo>=4.15.5
+
