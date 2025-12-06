@@ -8,6 +8,8 @@ import time
 import ssl
 import certifi
 import urllib3
+import asyncio
+from concurrent.futures import ThreadPoolExecutor
 
 from pinecone import Pinecone, ServerlessSpec
 from langchain_openai import OpenAIEmbeddings
@@ -31,10 +33,14 @@ class VectorStoreService:
         openai_api_key: str,
         index_name: str,
         embedding_model: str = "text-embedding-3-small",
-        verify_ssl: bool = True
+        verify_ssl: bool = True,
+        upsert_batch_size: int = 200,
+        max_concurrent_batches: int = 3
     ):
         """Initialize vector store service."""
         self.index_name = index_name
+        self.upsert_batch_size = upsert_batch_size
+        self.max_concurrent_batches = max_concurrent_batches
         
         # Configure SSL based on environment
         if verify_ssl:
@@ -103,13 +109,24 @@ class VectorStoreService:
         add_docs_start = time.time()
         logger.info(f"Starting to add {len(documents)} documents to vector store")
         
-        # Generate embeddings
+        # Generate embeddings in batches to avoid rate limits and memory issues
         embedding_start = time.time()
         texts = [doc.page_content for doc in documents]
         total_chars = sum(len(text) for text in texts)
         logger.info(f"Generating embeddings for {len(texts)} chunks ({total_chars} total characters)")
         
-        embeddings = self.embeddings.embed_documents(texts)
+        # Process embeddings in batches
+        embedding_batch_size = 500  # OpenAI can handle larger batches
+        embeddings = []
+        
+        for i in range(0, len(texts), embedding_batch_size):
+            batch_texts = texts[i:i + embedding_batch_size]
+            batch_embeddings = self.embeddings.embed_documents(batch_texts)
+            embeddings.extend(batch_embeddings)
+            
+            if len(texts) > embedding_batch_size:
+                logger.info(f"Embedded {min(i + embedding_batch_size, len(texts))}/{len(texts)} chunks")
+        
         embedding_duration = time.time() - embedding_start
         if embedding_duration > 0:
             chunks_per_sec = len(texts)/embedding_duration
@@ -148,21 +165,53 @@ class VectorStoreService:
         prepare_duration = time.time() - prepare_start
         logger.info(f"Vectors prepared in {prepare_duration*1000:.2f}ms")
         
-        # Upsert in batches
+        # Upsert in batches with parallel processing
         upsert_start = time.time()
-        batch_size = 100
-        batch_count = 0
-        for i in range(0, len(vectors), batch_size):
-            batch = vectors[i:i + batch_size]
+        batch_size = self.upsert_batch_size
+        total_batches = (len(vectors) + batch_size - 1) // batch_size
+        logger.info(f"Upserting {len(vectors)} vectors in {total_batches} batches of {batch_size}")
+        
+        # Prepare batches
+        batches = [vectors[i:i + batch_size] for i in range(0, len(vectors), batch_size)]
+        upserted_count = 0
+        
+        async def upsert_batch_async(batch_num: int, batch: List[Dict]) -> tuple[int, float]:
+            """Upsert a batch asynchronously."""
             batch_start = time.time()
-            self.index.upsert(vectors=batch)
-            batch_count += 1
+            loop = asyncio.get_event_loop()
+            
+            # Run the synchronous upsert in a thread pool
+            await loop.run_in_executor(None, lambda: self.index.upsert(vectors=batch))
+            
             batch_duration = time.time() - batch_start
-            logger.info(f"Batch {batch_count} upserted: {len(batch)} vectors in {batch_duration*1000:.2f}ms")
+            return batch_num, batch_duration
+        
+        async def upsert_all_batches():
+            """Upsert all batches with concurrency control."""
+            semaphore = asyncio.Semaphore(self.max_concurrent_batches)
+            
+            async def upsert_with_semaphore(batch_num: int, batch: List[Dict]):
+                async with semaphore:
+                    return await upsert_batch_async(batch_num, batch)
+            
+            tasks = [
+                upsert_with_semaphore(i + 1, batch) 
+                for i, batch in enumerate(batches)
+            ]
+            
+            # Process with progress logging
+            for coro in asyncio.as_completed(tasks):
+                batch_num, batch_duration = await coro
+                logger.info(f"Batch {batch_num}/{total_batches} upserted in {batch_duration*1000:.2f}ms")
+        
+        # Run async upserts
+        await upsert_all_batches()
         
         upsert_duration = time.time() - upsert_start
         total_duration = time.time() - add_docs_start
-        logger.info(f"Total vector upsert time: {upsert_duration:.2f}s")
+        vectors_per_sec = len(vectors) / upsert_duration if upsert_duration > 0 else 0
+        
+        logger.info(f"Total vector upsert time: {upsert_duration:.2f}s ({vectors_per_sec:.1f} vectors/s)")
         logger.info(f"Total add_documents time: {total_duration:.2f}s (Embedding={embedding_duration:.2f}s, Prepare={prepare_duration:.2f}s, Upsert={upsert_duration:.2f}s)")
         
         return len(vectors)

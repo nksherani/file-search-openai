@@ -38,6 +38,10 @@ class Settings(BaseSettings):
     chunk_size: int = 1000
     chunk_overlap: int = 200
     
+    # Vector Store Performance Settings
+    upsert_batch_size: int = 200  # Number of vectors per batch (100-500)
+    max_concurrent_batches: int = 3  # Parallel batch uploads (2-5)
+    
     class Config:
         env_file = ".env"
         env_file_encoding = "utf-8"

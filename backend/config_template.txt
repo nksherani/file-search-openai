@@ -28,3 +28,9 @@ ALLOWED_EXTENSIONS=.pdf,.txt,.docx,.doc,.xlsx,.xls,.csv,.md
 # Set to False to only process files for search without permanently storing them (saves storage costs)
 SAVE_UPLOADED_FILES=True
 
+# Performance Settings (optional - defaults shown)
+# CHUNK_SIZE=1000
+# CHUNK_OVERLAP=200
+# UPSERT_BATCH_SIZE=200
+# MAX_CONCURRENT_BATCHES=3
+

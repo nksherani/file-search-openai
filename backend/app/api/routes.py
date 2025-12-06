@@ -93,7 +93,9 @@ def get_vector_store(settings: Settings = Depends(get_settings)) -> VectorStoreS
             openai_api_key=settings.openai_api_key,
             index_name=settings.pinecone_index_name,
             embedding_model=settings.embedding_model,
-            verify_ssl=settings.pinecone_verify_ssl
+            verify_ssl=settings.pinecone_verify_ssl,
+            upsert_batch_size=settings.upsert_batch_size,
+            max_concurrent_batches=settings.max_concurrent_batches
         )
     return _vector_store
 
