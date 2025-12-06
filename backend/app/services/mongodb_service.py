@@ -193,15 +193,11 @@ class MongoDBService:
             logger.error(f"Failed to query files from MongoDB: {e}")
             raise
     
-    def file_exists(self, file_id: str) -> bool:
+    async def file_exists(self, file_id: str) -> bool:
         """Check if a file exists in MongoDB."""
         try:
             # Use count_documents for existence check (more efficient)
-            import asyncio
-            loop = asyncio.get_event_loop()
-            count = loop.run_until_complete(
-                self.collection.count_documents({"id": file_id}, limit=1)
-            )
+            count = await self.collection.count_documents({"id": file_id}, limit=1)
             return count > 0
         except PyMongoError as e:
             logger.error(f"Failed to check file existence: {e}")

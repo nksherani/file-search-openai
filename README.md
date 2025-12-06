@@ -78,23 +78,42 @@ OPENAI_API_KEY=your_openai_api_key_here
 PINECONE_API_KEY=your_pinecone_api_key_here
 PINECONE_INDEX_NAME=file-search-index
 
-# Azure Storage (for production)
+# Azure Blob Storage (for file storage)
 AZURE_STORAGE_CONNECTION_STRING=your_azure_storage_connection_string
 AZURE_STORAGE_CONTAINER_NAME=file-uploads
 
-# Azure Cosmos DB (for production)
-AZURE_COSMOS_ENDPOINT=https://your-cosmos-account.documents.azure.com:443/
-AZURE_COSMOS_KEY=your_cosmos_key
-AZURE_COSMOS_DATABASE_NAME=file-search-db
-AZURE_COSMOS_CONTAINER_NAME=files
+# MongoDB (for metadata storage)
+MONGODB_CONNECTION_STRING=mongodb://localhost:27017/
+MONGODB_DATABASE_NAME=file-search-db
+MONGODB_COLLECTION_NAME=files
 
-# Local Development (fallback)
+# Application Settings
 UPLOAD_DIR=./uploads
 MAX_FILE_SIZE_MB=50
 ALLOWED_EXTENSIONS=.pdf,.txt,.docx,.doc,.xlsx,.xls,.csv,.md
+
+# File Storage Options
+# Set to True to save uploaded files (enables download functionality)
+# Set to False to only index files for search (saves storage costs, disables downloads)
+SAVE_UPLOADED_FILES=True
 ```
 
-**Note:** For local development, the app will use local file storage. For production, configure Azure Storage and Cosmos DB.
+**Note:** For local development, you can use a local MongoDB instance. For production, configure Azure Blob Storage and a production MongoDB instance (or MongoDB Atlas).
+
+#### File Storage Options
+
+The `SAVE_UPLOADED_FILES` setting controls whether files are permanently stored:
+
+- **`SAVE_UPLOADED_FILES=True` (Default)**: Files are saved to Azure Blob Storage
+  - Users can download their uploaded files later
+  - Requires more storage space and costs
+  - Best for: Document management systems, file archives
+
+- **`SAVE_UPLOADED_FILES=False`**: Files are only processed for search, not stored
+  - Files are indexed for search but not kept after processing
+  - Saves storage costs (only stores vectors and metadata)
+  - Download functionality is disabled
+  - Best for: Search-only use cases, cost optimization
 
 ### 3. Frontend Setup
 
@@ -218,12 +237,11 @@ file-search/
 | `OPENAI_API_KEY` | Your OpenAI API key | Required |
 | `PINECONE_API_KEY` | Your Pinecone API key | Required |
 | `PINECONE_INDEX_NAME` | Pinecone index name | `file-search-index` |
-| `AZURE_STORAGE_CONNECTION_STRING` | Azure Storage connection string | Required for production |
+| `AZURE_STORAGE_CONNECTION_STRING` | Azure Storage connection string | Optional (for file storage) |
 | `AZURE_STORAGE_CONTAINER_NAME` | Azure Blob container name | `file-uploads` |
-| `AZURE_COSMOS_ENDPOINT` | Azure Cosmos DB endpoint | Required for production |
-| `AZURE_COSMOS_KEY` | Azure Cosmos DB key | Required for production |
-| `AZURE_COSMOS_DATABASE_NAME` | Cosmos DB database name | `file-search-db` |
-| `AZURE_COSMOS_CONTAINER_NAME` | Cosmos DB container name | `files` |
+| `MONGODB_CONNECTION_STRING` | MongoDB connection string | Required |
+| `MONGODB_DATABASE_NAME` | MongoDB database name | `file-search-db` |
+| `MONGODB_COLLECTION_NAME` | MongoDB collection name | `files` |
 | `UPLOAD_DIR` | Directory for uploaded files (local dev) | `./uploads` |
 | `MAX_FILE_SIZE_MB` | Maximum file size in MB | `50` |
 | `ALLOWED_EXTENSIONS` | Comma-separated allowed extensions | `.pdf,.txt,.docx,.doc,.xlsx,.xls,.csv,.md` |
@@ -231,6 +249,7 @@ file-search/
 | `LLM_MODEL` | OpenAI LLM model | `gpt-4o-mini` |
 | `CHUNK_SIZE` | Document chunk size | `1000` |
 | `CHUNK_OVERLAP` | Chunk overlap size | `200` |
+| `SAVE_UPLOADED_FILES` | Save files to storage (enables downloads) | `True` |
 
 ## Deployment
 

@@ -20,18 +20,12 @@ class Settings(BaseSettings):
     # Azure Storage Configuration
     azure_storage_connection_string: str = ""
     azure_storage_container_name: str = "file-uploads"
+    save_uploaded_files: bool = True  # Set to False to process files without permanently storing them
     
-    # Azure Cosmos DB Configuration (Option 1)
-    azure_cosmos_endpoint: str = ""
-    azure_cosmos_key: str = ""
-    azure_cosmos_database_name: str = "file-search-db"
-    azure_cosmos_container_name: str = "files"
-    
-    # MongoDB Configuration (Option 2 - Alternative to Cosmos DB)
+    # MongoDB Configuration
     mongodb_connection_string: str = ""
     mongodb_database_name: str = "file-search-db"
     mongodb_collection_name: str = "files"
-    use_mongodb: bool = False  # Set to True to use MongoDB instead of Cosmos DB
     
     # Application Settings
     upload_dir: str = "./uploads"  # Fallback for local development

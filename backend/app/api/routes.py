@@ -24,9 +24,7 @@ from app.services import (
     DocumentProcessor, 
     VectorStoreService, 
     SearchService, 
-    FileManager,
     AzureBlobManager,
-    CosmosDBService,
     MongoDBService
 )
 
@@ -42,9 +40,8 @@ logging.basicConfig(
 router = APIRouter()
 
 # Initialize services (lazy loading)
-_file_manager: Optional[FileManager] = None
 _azure_blob_manager: Optional[AzureBlobManager] = None
-_cosmos_db_service: Optional[CosmosDBService] = None
+_mongodb_service: Optional[MongoDBService] = None
 _document_processor: Optional[DocumentProcessor] = None
 _vector_store: Optional[VectorStoreService] = None
 _search_service: Optional[SearchService] = None
@@ -61,38 +58,19 @@ def get_azure_blob_manager(settings: Settings = Depends(get_settings)) -> AzureB
     return _azure_blob_manager
 
 
-def get_cosmos_db_service(settings: Settings = Depends(get_settings)):
-    """Get database service instance (Cosmos DB or MongoDB based on config)."""
-    global _cosmos_db_service
-    if _cosmos_db_service is None:
-        if settings.use_mongodb and settings.mongodb_connection_string:
-            # Use MongoDB
-            logger.info("Using MongoDB for metadata storage")
-            _cosmos_db_service = MongoDBService(
-                connection_string=settings.mongodb_connection_string,
-                database_name=settings.mongodb_database_name,
-                collection_name=settings.mongodb_collection_name
-            )
-        elif settings.azure_cosmos_endpoint and settings.azure_cosmos_key:
-            # Use Cosmos DB
-            logger.info("Using Azure Cosmos DB for metadata storage")
-            _cosmos_db_service = CosmosDBService(
-                endpoint=settings.azure_cosmos_endpoint,
-                key=settings.azure_cosmos_key,
-                database_name=settings.azure_cosmos_database_name,
-                container_name=settings.azure_cosmos_container_name
-            )
-        else:
-            raise ValueError("No database configuration found. Set either MongoDB or Cosmos DB settings.")
-    return _cosmos_db_service
-
-
-def get_file_manager(settings: Settings = Depends(get_settings)) -> FileManager:
-    """Get file manager instance (fallback for local development)."""
-    global _file_manager
-    if _file_manager is None:
-        _file_manager = FileManager(settings.upload_dir)
-    return _file_manager
+def get_mongodb_service(settings: Settings = Depends(get_settings)) -> MongoDBService:
+    """Get MongoDB service instance."""
+    global _mongodb_service
+    if _mongodb_service is None:
+        if not settings.mongodb_connection_string:
+            raise ValueError("MongoDB connection string not configured. Set MONGODB_CONNECTION_STRING in .env")
+        logger.info("Initializing MongoDB for metadata storage")
+        _mongodb_service = MongoDBService(
+            connection_string=settings.mongodb_connection_string,
+            database_name=settings.mongodb_database_name,
+            collection_name=settings.mongodb_collection_name
+        )
+    return _mongodb_service
 
 
 def get_document_processor(settings: Settings = Depends(get_settings)) -> DocumentProcessor:
@@ -171,13 +149,13 @@ async def upload_file(
     file: UploadFile = File(...),
     settings: Settings = Depends(get_settings),
     blob_manager: AzureBlobManager = Depends(get_azure_blob_manager),
-    cosmos_db: CosmosDBService = Depends(get_cosmos_db_service),
+    mongodb: MongoDBService = Depends(get_mongodb_service),
     document_processor: DocumentProcessor = Depends(get_document_processor),
     vector_store: VectorStoreService = Depends(get_vector_store)
 ):
     """Upload a file and index it for search."""
     upload_start_time = time.time()
-    logger.info(f"=== Starting file upload: {file.filename} ===")
+    logger.info(f"=== Starting file upload: {file.filename} (save_files={settings.save_uploaded_files}) ===")
     
     # Validate file extension
     validation_start = time.time()
@@ -210,6 +188,7 @@ async def upload_file(
     
     file_id = None
     blob_name = None
+    temp_path = None
     
     try:
         # Generate file ID
@@ -217,12 +196,18 @@ async def upload_file(
         file_id = blob_manager.generate_file_id()
         logger.info(f"Generated file ID: {file_id}")
         
-        # Save file to Azure Blob Storage
-        blob_name = await blob_manager.save_file(file_id, file.filename, content)
-        save_duration = time.time() - save_start
-        logger.info(f"File saved to Azure Blob Storage in {save_duration*1000:.2f}ms")
+        # Conditionally save file to Azure Blob Storage
+        if settings.save_uploaded_files:
+            blob_name = await blob_manager.save_file(file_id, file.filename, content)
+            save_duration = time.time() - save_start
+            logger.info(f"File saved to Azure Blob Storage in {save_duration*1000:.2f}ms")
+        else:
+            # Generate blob name for metadata consistency
+            blob_name = blob_manager._get_blob_name(file_id, file.filename)
+            save_duration = 0
+            logger.info(f"Skipping Azure Blob Storage (save_uploaded_files=False)")
         
-        # Create metadata in Cosmos DB
+        # Create metadata in database
         metadata_create_start = time.time()
         file_metadata = FileMetadata(
             id=file_id,
@@ -233,19 +218,24 @@ async def upload_file(
             upload_date=datetime.utcnow(),
             chunk_count=0
         )
-        file_metadata = await cosmos_db.create_file_metadata(file_metadata)
+        file_metadata = await mongodb.create_file_metadata(file_metadata)
         metadata_create_duration = time.time() - metadata_create_start
-        logger.info(f"Metadata created in Cosmos DB in {metadata_create_duration*1000:.2f}ms")
+        logger.info(f"Metadata created in database in {metadata_create_duration*1000:.2f}ms")
         
-        # Download file for processing (temporary)
+        # Prepare file for processing
         process_start = time.time()
-        file_stream = await blob_manager.get_file_stream(file_id, file.filename)
-        
-        # Save temporarily for processing
         temp_path = Path(settings.upload_dir) / blob_name
         temp_path.parent.mkdir(parents=True, exist_ok=True)
-        with open(temp_path, 'wb') as f:
-            f.write(file_stream.getvalue())
+        
+        if settings.save_uploaded_files:
+            # Download from Azure Blob for processing
+            file_stream = await blob_manager.get_file_stream(file_id, file.filename)
+            with open(temp_path, 'wb') as f:
+                f.write(file_stream.getvalue())
+        else:
+            # Save directly from memory for processing
+            with open(temp_path, 'wb') as f:
+                f.write(content)
         
         # Process document and create chunks
         documents = document_processor.process_file(
@@ -256,6 +246,7 @@ async def upload_file(
         
         # Clean up temporary file
         temp_path.unlink()
+        temp_path = None
         
         process_duration = time.time() - process_start
         logger.info(f"Document processing completed: {len(documents)} chunks created in {process_duration:.2f}s")
@@ -266,30 +257,37 @@ async def upload_file(
         index_duration = time.time() - index_start
         logger.info(f"Vector indexing completed: {chunk_count} chunks indexed in {index_duration:.2f}s")
         
-        # Update chunk count in Cosmos DB
+        # Update chunk count in database
         metadata_update_start = time.time()
-        await cosmos_db.update_chunk_count(file_id, chunk_count)
+        await mongodb.update_chunk_count(file_id, chunk_count)
         file_metadata.chunk_count = chunk_count
         metadata_update_duration = time.time() - metadata_update_start
-        logger.info(f"Metadata updated in Cosmos DB in {metadata_update_duration*1000:.2f}ms")
+        logger.info(f"Metadata updated in database in {metadata_update_duration*1000:.2f}ms")
         
         total_duration = time.time() - upload_start_time
         logger.info(f"=== File upload completed successfully in {total_duration:.2f}s ===")
         logger.info(f"Breakdown: Read={read_duration*1000:.0f}ms, Save={save_duration*1000:.0f}ms, Process={process_duration*1000:.0f}ms, Index={index_duration*1000:.0f}ms, Metadata={metadata_create_duration+metadata_update_duration:.0f}ms")
         
+        message = f"File indexed successfully with {chunk_count} chunks"
+        if not settings.save_uploaded_files:
+            message += " (file not stored - download unavailable)"
+        
         return FileUploadResponse(
             success=True,
-            message=f"File uploaded and indexed successfully with {chunk_count} chunks",
+            message=message,
             file=file_metadata
         )
     
     except Exception as e:
         logger.error(f"File upload failed after {(time.time() - upload_start_time):.2f}s: {str(e)}", exc_info=True)
         # Clean up on failure
-        if file_id and blob_name:
+        if file_id:
             try:
-                await blob_manager.delete_file(file_id, file.filename)
-                await cosmos_db.delete_file_metadata(file_id)
+                if settings.save_uploaded_files and blob_name:
+                    await blob_manager.delete_file(file_id, file.filename)
+                await mongodb.delete_file_metadata(file_id)
+                if temp_path and temp_path.exists():
+                    temp_path.unlink()
             except Exception as cleanup_error:
                 logger.error(f"Cleanup failed: {cleanup_error}")
         raise HTTPException(status_code=500, detail=str(e))
@@ -298,29 +296,31 @@ async def upload_file(
 @router.delete("/files/{file_id}", response_model=FileDeleteResponse)
 async def delete_file(
     file_id: str,
+    settings: Settings = Depends(get_settings),
     blob_manager: AzureBlobManager = Depends(get_azure_blob_manager),
-    cosmos_db: CosmosDBService = Depends(get_cosmos_db_service),
+    mongodb: MongoDBService = Depends(get_mongodb_service),
     vector_store: VectorStoreService = Depends(get_vector_store)
 ):
     """Delete a file and remove it from the index."""
-    # Check if file exists in Cosmos DB
-    if not cosmos_db.file_exists(file_id):
+    # Check if file exists in database
+    if not await mongodb.file_exists(file_id):
         raise HTTPException(status_code=404, detail="File not found")
     
     try:
         # Get file metadata to get filename
-        file_metadata = await cosmos_db.get_file_metadata(file_id)
+        file_metadata = await mongodb.get_file_metadata(file_id)
         if not file_metadata:
             raise HTTPException(status_code=404, detail="File not found")
         
         # Remove from vector store
         await vector_store.delete_file_vectors(file_id)
         
-        # Delete from Azure Blob Storage
-        await blob_manager.delete_file(file_id, file_metadata.original_filename)
+        # Delete from Azure Blob Storage (only if files are being saved)
+        if settings.save_uploaded_files:
+            await blob_manager.delete_file(file_id, file_metadata.original_filename)
         
-        # Delete metadata from Cosmos DB
-        deleted = await cosmos_db.delete_file_metadata(file_id)
+        # Delete metadata from database
+        deleted = await mongodb.delete_file_metadata(file_id)
         
         if deleted:
             return FileDeleteResponse(
@@ -337,10 +337,10 @@ async def delete_file(
 
 @router.get("/files", response_model=FileListResponse)
 async def list_files(
-    cosmos_db: CosmosDBService = Depends(get_cosmos_db_service)
+    mongodb: MongoDBService = Depends(get_mongodb_service)
 ):
     """List all uploaded files."""
-    files = await cosmos_db.get_all_files()
+    files = await mongodb.get_all_files()
     return FileListResponse(
         success=True,
         files=files,
@@ -351,12 +351,20 @@ async def list_files(
 @router.get("/files/{file_id}/download")
 async def download_file(
     file_id: str,
+    settings: Settings = Depends(get_settings),
     blob_manager: AzureBlobManager = Depends(get_azure_blob_manager),
-    cosmos_db: CosmosDBService = Depends(get_cosmos_db_service)
+    mongodb: MongoDBService = Depends(get_mongodb_service)
 ):
     """Download a file."""
+    # Check if file storage is enabled
+    if not settings.save_uploaded_files:
+        raise HTTPException(
+            status_code=400, 
+            detail="File download is not available. Files are not being stored (SAVE_UPLOADED_FILES=False)"
+        )
+    
     # Get file metadata
-    metadata = await cosmos_db.get_file_metadata(file_id)
+    metadata = await mongodb.get_file_metadata(file_id)
     if not metadata:
         raise HTTPException(status_code=404, detail="File not found")
     
