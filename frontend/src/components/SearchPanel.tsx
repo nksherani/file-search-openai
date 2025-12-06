@@ -1,17 +1,28 @@
 import { useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { useMutation } from '@tanstack/react-query';
+import { useMutation, useQuery } from '@tanstack/react-query';
 import {
   Search, Send, Loader2, FileText, Quote, ChevronDown, ChevronUp,
-  Sparkles, MessageSquare, BookOpen, Hash, Star
+  Sparkles, MessageSquare, BookOpen, Hash, Star, Filter, X
 } from 'lucide-react';
 import toast from 'react-hot-toast';
-import { searchFiles } from '../services/api';
+import { searchFiles, listFiles } from '../services/api';
 import type { SearchResponse, SourceReference } from '../types/api';
 
-export default function SearchPanel() {
+interface SearchPanelProps {
+  selectedFileIds: string[];
+  onClearSelection: () => void;
+}
+
+export default function SearchPanel({ selectedFileIds, onClearSelection }: SearchPanelProps) {
   const [query, setQuery] = useState('');
   const [searchResults, setSearchResults] = useState<SearchResponse | null>(null);
+
+  // Get file list to show selected file names
+  const { data: filesData } = useQuery({
+    queryKey: ['files'],
+    queryFn: listFiles,
+  });
 
   const searchMutation = useMutation({
     mutationFn: searchFiles,
@@ -27,8 +38,17 @@ export default function SearchPanel() {
     e.preventDefault();
     if (!query.trim()) return;
     
-    searchMutation.mutate({ query, top_k: 5 });
+    // Include file_ids only if files are selected
+    const searchRequest = {
+      query,
+      top_k: 5,
+      ...(selectedFileIds.length > 0 && { file_ids: selectedFileIds })
+    };
+    
+    searchMutation.mutate(searchRequest);
   };
+
+  const selectedFiles = filesData?.files?.filter(f => selectedFileIds.includes(f.id)) || [];
 
   return (
     <div className="space-y-6">
@@ -53,13 +73,56 @@ export default function SearchPanel() {
           </div>
         </div>
 
+        {/* File Filter Info */}
+        {selectedFileIds.length > 0 && (
+          <motion.div
+            initial={{ opacity: 0, height: 0 }}
+            animate={{ opacity: 1, height: 'auto' }}
+            exit={{ opacity: 0, height: 0 }}
+            className="mb-4 p-3 rounded-lg bg-primary-50 border border-primary-200"
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-start gap-2 flex-1 min-w-0">
+                <Filter className="w-4 h-4 text-primary-600 flex-shrink-0 mt-0.5" />
+                <div className="flex-1 min-w-0">
+                  <p className="text-sm font-medium text-primary-900 mb-1">
+                    Searching in {selectedFileIds.length} selected file{selectedFileIds.length !== 1 ? 's' : ''}
+                  </p>
+                  <div className="flex flex-wrap gap-1">
+                    {selectedFiles.map(file => (
+                      <span
+                        key={file.id}
+                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-xs bg-white text-primary-700 border border-primary-200"
+                      >
+                        <FileText className="w-3 h-3" />
+                        {file.original_filename}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              </div>
+              <button
+                onClick={onClearSelection}
+                className="flex-shrink-0 p-1 hover:bg-primary-100 rounded transition-colors"
+                title="Clear selection and search all files"
+              >
+                <X className="w-4 h-4 text-primary-600" />
+              </button>
+            </div>
+          </motion.div>
+        )}
+
         <form onSubmit={handleSearch} className="relative">
           <div className="relative">
             <input
               type="text"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="What would you like to know about your documents?"
+              placeholder={
+                selectedFileIds.length > 0
+                  ? `Search in ${selectedFileIds.length} selected file${selectedFileIds.length !== 1 ? 's' : ''}...`
+                  : 'What would you like to know about your documents?'
+              }
               className="input pr-32 text-lg h-14"
               disabled={searchMutation.isPending}
             />

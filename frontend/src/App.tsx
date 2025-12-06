@@ -10,6 +10,7 @@ type Tab = 'files' | 'search';
 
 function App() {
   const [activeTab, setActiveTab] = useState<Tab>('files');
+  const [selectedFileIds, setSelectedFileIds] = useState<string[]>([]);
 
   return (
     <div className="min-h-screen flex flex-col">
@@ -71,7 +72,10 @@ function App() {
               className="space-y-8"
             >
               <FileUpload />
-              <FileList />
+              <FileList 
+                selectedFileIds={selectedFileIds}
+                onSelectionChange={setSelectedFileIds}
+              />
             </motion.div>
           ) : (
             <motion.div
@@ -81,7 +85,10 @@ function App() {
               exit={{ opacity: 0, x: -20 }}
               transition={{ duration: 0.3 }}
             >
-              <SearchPanel />
+              <SearchPanel 
+                selectedFileIds={selectedFileIds}
+                onClearSelection={() => setSelectedFileIds([])}
+              />
             </motion.div>
           )}
         </AnimatePresence>

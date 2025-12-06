@@ -2,14 +2,19 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   FileText, FileSpreadsheet, File, Trash2, Download, Loader2,
-  Layers, Calendar, HardDrive, FileType, FolderOpen
+  Layers, Calendar, HardDrive, FileType, FolderOpen, CheckSquare, Square
 } from 'lucide-react';
 import { format } from 'date-fns';
 import toast from 'react-hot-toast';
 import { listFiles, deleteFile, getDownloadUrl } from '../services/api';
 import type { FileMetadata } from '../types/api';
 
-export default function FileList() {
+interface FileListProps {
+  selectedFileIds: string[];
+  onSelectionChange: (fileIds: string[]) => void;
+}
+
+export default function FileList({ selectedFileIds, onSelectionChange }: FileListProps) {
   const queryClient = useQueryClient();
 
   const { data, isLoading, error } = useQuery({
@@ -40,6 +45,25 @@ export default function FileList() {
 
   const files = data?.files || [];
 
+  const handleToggleFile = (fileId: string) => {
+    if (selectedFileIds.includes(fileId)) {
+      onSelectionChange(selectedFileIds.filter(id => id !== fileId));
+    } else {
+      onSelectionChange([...selectedFileIds, fileId]);
+    }
+  };
+
+  const handleSelectAll = () => {
+    if (selectedFileIds.length === files.length) {
+      onSelectionChange([]);
+    } else {
+      onSelectionChange(files.map(f => f.id));
+    }
+  };
+
+  const allSelected = files.length > 0 && selectedFileIds.length === files.length;
+  const someSelected = selectedFileIds.length > 0 && selectedFileIds.length < files.length;
+
   return (
     <motion.div
       initial={{ opacity: 0, y: 20 }}
@@ -56,9 +80,33 @@ export default function FileList() {
             <h2 className="font-display font-semibold text-lg text-surface-900">Your Files</h2>
             <p className="text-sm text-surface-500">
               {files.length} file{files.length !== 1 ? 's' : ''} uploaded
+              {selectedFileIds.length > 0 && (
+                <span className="text-primary-600 font-medium">
+                  {' '}· {selectedFileIds.length} selected for search
+                </span>
+              )}
             </p>
           </div>
         </div>
+        
+        {files.length > 0 && (
+          <button
+            onClick={handleSelectAll}
+            className="flex items-center gap-2 px-3 py-1.5 text-sm font-medium text-surface-600 hover:text-primary-600 hover:bg-primary-50 rounded-lg transition-colors"
+          >
+            {allSelected ? (
+              <>
+                <CheckSquare className="w-4 h-4" />
+                Deselect All
+              </>
+            ) : (
+              <>
+                <Square className="w-4 h-4" />
+                Select All
+              </>
+            )}
+          </button>
+        )}
       </div>
 
       {isLoading ? (
@@ -93,6 +141,8 @@ export default function FileList() {
                 key={file.id}
                 file={file}
                 index={index}
+                selected={selectedFileIds.includes(file.id)}
+                onToggleSelect={() => handleToggleFile(file.id)}
                 onDelete={() => handleDelete(file.id, file.original_filename)}
                 onDownload={() => handleDownload(file.id)}
                 isDeleting={deleteMutation.isPending && deleteMutation.variables === file.id}
@@ -108,12 +158,14 @@ export default function FileList() {
 interface FileCardProps {
   file: FileMetadata;
   index: number;
+  selected: boolean;
+  onToggleSelect: () => void;
   onDelete: () => void;
   onDownload: () => void;
   isDeleting: boolean;
 }
 
-function FileCard({ file, index, onDelete, onDownload, isDeleting }: FileCardProps) {
+function FileCard({ file, index, selected, onToggleSelect, onDelete, onDownload, isDeleting }: FileCardProps) {
   const fileIcon = getFileIcon(file.file_type);
   const formattedSize = formatFileSize(file.file_size);
   const formattedDate = format(new Date(file.upload_date), 'MMM d, yyyy');
@@ -125,8 +177,29 @@ function FileCard({ file, index, onDelete, onDownload, isDeleting }: FileCardPro
       animate={{ opacity: 1, y: 0 }}
       exit={{ opacity: 0, scale: 0.95 }}
       transition={{ duration: 0.3, delay: index * 0.05 }}
-      className="group flex items-center gap-4 p-4 rounded-xl bg-surface-50/50 hover:bg-surface-100/50 border border-surface-100 hover:border-surface-200 transition-all duration-200"
+      className={`
+        group flex items-center gap-4 p-4 rounded-xl transition-all duration-200
+        ${selected 
+          ? 'bg-primary-50 border-2 border-primary-300 hover:border-primary-400' 
+          : 'bg-surface-50/50 hover:bg-surface-100/50 border border-surface-100 hover:border-surface-200'
+        }
+      `}
     >
+      {/* Checkbox */}
+      <button
+        onClick={onToggleSelect}
+        className={`
+          flex-shrink-0 w-5 h-5 rounded flex items-center justify-center border-2 transition-all
+          ${selected
+            ? 'bg-primary-500 border-primary-500'
+            : 'border-surface-300 hover:border-primary-400 hover:bg-primary-50'
+          }
+        `}
+        title={selected ? 'Deselect file' : 'Select file for search'}
+      >
+        {selected && <CheckSquare className="w-4 h-4 text-white" />}
+      </button>
+
       {/* File Icon */}
       <div className={`
         w-12 h-12 rounded-xl flex items-center justify-center transition-all duration-200
