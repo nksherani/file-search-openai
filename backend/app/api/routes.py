@@ -229,15 +229,9 @@ async def upload_file(
         temp_path = Path(settings.upload_dir) / blob_name
         temp_path.parent.mkdir(parents=True, exist_ok=True)
         
-        if settings.save_uploaded_files:
-            # Download from Azure Blob for processing
-            file_stream = await blob_manager.get_file_stream(file_id, file.filename)
-            with open(temp_path, 'wb') as f:
-                f.write(file_stream.getvalue())
-        else:
-            # Save directly from memory for processing
-            with open(temp_path, 'wb') as f:
-                f.write(content)
+        # Save directly from memory for processing (content is already available)
+        with open(temp_path, 'wb') as f:
+            f.write(content)
         
         # Process document and create chunks
         documents = document_processor.process_file(
