@@ -69,25 +69,54 @@ class DocumentProcessor:
         return chunks
     
     def _extract_pdf(self, file_path: str) -> tuple[str, Dict[str, Any]]:
-        """Extract text from PDF file."""
-        from pypdf import PdfReader
+        """Extract text and tables from PDF file."""
+        import pdfplumber
         
         pdf_start = time.time()
-        reader = PdfReader(file_path)
-        logger.info(f"PDF opened: {len(reader.pages)} pages")
-        
         text_parts = []
         page_info = []
+        total_tables_found = 0
         
-        for page_num, page in enumerate(reader.pages, 1):
-            page_text = page.extract_text() or ""
-            if page_text.strip():
-                text_parts.append(f"[Page {page_num}]\n{page_text}")
-                page_info.append({"page": page_num, "char_start": len("\n".join(text_parts[:-1]))})
+        with pdfplumber.open(file_path) as pdf:
+            logger.info(f"PDF opened: {len(pdf.pages)} pages")
+            
+            for page_num, page in enumerate(pdf.pages, 1):
+                page_content = []
+                
+                # Extract tables first
+                tables = page.extract_tables()
+                if tables:
+                    logger.info(f"Found {len(tables)} table(s) on page {page_num}")
+                    total_tables_found += len(tables)
+                    
+                    for table_idx, table in enumerate(tables, 1):
+                        if table:
+                            # Convert table to text with proper formatting
+                            table_text = [f"[Table {table_idx} on Page {page_num}]"]
+                            for row in table:
+                                # Filter out None values and join cells with |
+                                row_text = " | ".join(str(cell).strip() for cell in row if cell is not None and str(cell).strip())
+                                if row_text:
+                                    table_text.append(row_text)
+                            
+                            if len(table_text) > 1:  # More than just the header
+                                page_content.append("\n".join(table_text))
+                
+                # Extract regular text (this will include text outside tables)
+                page_text = page.extract_text() or ""
+                if page_text.strip():
+                    page_content.append(page_text)
+                
+                # Combine tables and text for this page
+                if page_content:
+                    text_parts.append(f"[Page {page_num}]\n" + "\n\n".join(page_content))
+                    page_info.append({"page": page_num, "char_start": len("\n".join(text_parts[:-1]))})
+            
+            total_pages = len(pdf.pages)
         
         pdf_duration = time.time() - pdf_start
-        logger.info(f"PDF extraction completed in {pdf_duration*1000:.2f}ms")
-        return "\n\n".join(text_parts), {"total_pages": len(reader.pages), "page_info": page_info}
+        logger.info(f"PDF extraction completed in {pdf_duration*1000:.2f}ms, found {total_tables_found} tables")
+        return "\n\n".join(text_parts), {"total_pages": total_pages, "page_info": page_info, "total_tables": total_tables_found}
     
     def _extract_text(self, file_path: str) -> tuple[str, Dict[str, Any]]:
         """Extract text from plain text file."""
